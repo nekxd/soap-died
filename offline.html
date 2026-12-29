@@ -59,5 +59,106 @@ a:visited {color: #551a8b;}
   setInterval(check, 60000);
 })();
 </script>
+
+<!-- Фоновая музыка: включается сама и играет по кругу -->
+<audio id="bgm" src="https://nekxd.ru/bg.m4a" loop preload="auto" playsinline></audio>
+<script type="text/javascript">
+(function () {
+  var audio = document.getElementById('bgm');
+  if (!audio || !audio.play || !document.addEventListener) return;
+
+  var GESTURES = ['pointerdown', 'touchstart', 'touchend', 'mousedown', 'keydown', 'click'];
+  var POS_KEY = 'soap_bgm_pos';
+  var bound = false, failed = false, restored = false;
+
+  try { audio.loop = true; } catch (e) {}
+
+  // Запоминаем позицию в треке, чтобы при переходе между страницами музыка играла без разрыва
+  function savePos() {
+    try {
+      if (audio.currentTime > 0.5) sessionStorage.setItem(POS_KEY, String(audio.currentTime));
+    } catch (e) {}
+  }
+  function restorePos() {
+    if (restored) return;
+    restored = true;
+    var pos = 0;
+    try { pos = parseFloat(sessionStorage.getItem(POS_KEY)) || 0; } catch (e) {}
+    if (pos > 0.5 && isFinite(audio.duration) && pos < audio.duration - 1) {
+      try { audio.currentTime = pos; } catch (e) {}
+    }
+  }
+  function isPlaying() {
+    return !audio.paused && !audio.ended;
+  }
+
+  function onGesture() {
+    if (isPlaying()) { unbindGesture(); return; }
+    if (failed) { retry(); return; }
+    tryPlay();
+  }
+  function bindGesture() {
+    if (bound) return;
+    bound = true;
+    for (var i = 0; i < GESTURES.length; i++) document.addEventListener(GESTURES[i], onGesture, true);
+  }
+  function unbindGesture() {
+    if (!bound) return;
+    bound = false;
+    for (var i = 0; i < GESTURES.length; i++) document.removeEventListener(GESTURES[i], onGesture, true);
+  }
+
+  function tryPlay() {
+    if (failed) return;
+    var p = null;
+    try { p = audio.play(); } catch (e) { p = null; }
+    if (p && typeof p.then === 'function') {
+      p.then(function () {
+        failed = false;
+        unbindGesture();
+      }, function () {
+        // Браузер не разрешил автозапуск — музыка включится при первом клике/тапе/нажатии клавиши
+        if (!failed) bindGesture();
+      });
+    } else {
+      setTimeout(function () {
+        if (!failed && !isPlaying()) bindGesture();
+      }, 250);
+    }
+  }
+
+  function retry() {
+    failed = false;
+    try { audio.load(); } catch (e) {}
+    tryPlay();
+  }
+  function resumeIfNeeded() {
+    if (failed) { retry(); return; }
+    if (audio.paused) tryPlay();
+  }
+
+  audio.addEventListener('playing', function () { failed = false; unbindGesture(); }, false);
+  audio.addEventListener('loadedmetadata', restorePos, false);
+  audio.addEventListener('error', function () { failed = true; }, false);
+  audio.addEventListener('ended', function () {
+    // страховка, если браузер проигнорировал loop
+    try { audio.currentTime = 0; } catch (e) {}
+    tryPlay();
+  }, false);
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) savePos(); else resumeIfNeeded();
+  }, false);
+  window.addEventListener('focus', resumeIfNeeded, false);
+  window.addEventListener('pageshow', function (e) { if (e && e.persisted) resumeIfNeeded(); }, false);
+  window.addEventListener('pagehide', savePos, false);
+  window.addEventListener('beforeunload', savePos, false);
+  window.addEventListener('online', function () { if (failed) retry(); }, false);
+
+  if (audio.readyState >= 1) restorePos();
+  bindGesture();
+  tryPlay();
+})();
+</script>
 </body>
 </html>
